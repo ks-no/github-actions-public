@@ -1,0 +1,30 @@
+{
+  "_kommentar": [
+    "Image-navn uten tag -> 'vendor:product' slik NVDs CPE-ordbok staver det.",
+    "Docker Hub-prefikser strippes, andre registry er del av nøkkelen: skriv",
+    "'prom/prometheus', men 'quay.io/prometheus-operator/...' og 'ghcr.io/...'.",
+    "Et image som ikke står her får ingen CPE. Det er med vilje: en gjettet CPE gir treff",
+    "som ser troverdige ut og ikke blir etterprøvd, og er verre enn ingen dekning.",
+    "",
+    "Før du legger til en linje: verifiser mot NVD i begge retninger.",
+    "  1) at en gammel, kjent sårbar versjon faktisk gir treff",
+    "  2) at versjonen vi kjører ikke gir de samme treffene",
+    "Punkt 2 er det som skiller dekning fra at den gamle støyen kommer tilbake.",
+    "",
+    "  https://services.nvd.nist.gov/rest/json/cves/2.0?virtualMatchString=cpe:2.3:a:<vendor>:<product>:<versjon>:*:*:*:*:*:*:*",
+    "",
+    "Verifisert 02.12.2026:",
+    "  grafana:grafana          6.0.0  -> 39 CVE-er   13.3.2 -> 0",
+    "  prometheus:prometheus    2.45.0 ->  1 CVE       3.16.0 -> 0",
+    "  prometheus:alertmanager  0.25.0 ->  1 CVE       0.35.1 -> 0",
+    "",
+    "Bevisst utelatt fordi de ikke finnes i NVDs CPE-ordbok:",
+    "  jimmidyson/configmap-reload",
+    "  kiwigrid/k8s-sidecar",
+    "  quay.io/prometheus-operator/prometheus-config-reloader"
+  ],
+
+  "grafana/grafana": "grafana:grafana",
+  "prom/prometheus": "prometheus:prometheus",
+  "prom/alertmanager": "prometheus:alertmanager"
+}
