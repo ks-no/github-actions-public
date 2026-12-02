@@ -213,10 +213,20 @@ runs:
           echo "::warning::Could not determine runner IP; DT upload may be blocked. Non-blocking."
           exit 0
         fi
-        if aws ec2 authorize-security-group-ingress --region "$AWS_REGION" \
-            --group-id "$SG_ID" --protocol tcp --port 443 --cidr "${RUNNER_IP}/32" \
-            --tag-specifications "ResourceType=security-group-rule,Tags=[{Key=Name,Value=gha-${RUN_ID}}]"; then
+        # AWS keeps one rule per CIDR and GitHub-hosted runners can share an egress IP. runner_ip
+        # is only set when this job created the rule, so the cleanup step never revokes a rule
+        # that another job owns.
+        AUTH_RC=0
+        AUTH_OUT=$(aws ec2 authorize-security-group-ingress --region "$AWS_REGION" \
+          --group-id "$SG_ID" --protocol tcp --port 443 --cidr "${RUNNER_IP}/32" \
+          --tag-specifications "ResourceType=security-group-rule,Tags=[{Key=Name,Value=gha-${RUN_ID}}]" 2>&1) || AUTH_RC=$?
+        if [[ "$AUTH_RC" -eq 0 ]]; then
           echo "runner_ip=$RUNNER_IP" >> "$GITHUB_OUTPUT"
+          echo "Added ${RUNNER_IP}/32 to ${SG_ID}."
+        elif [[ "$AUTH_OUT" == *InvalidPermission.Duplicate* ]]; then
+          # Deliberately fails the job so a shared egress IP shows up. The rule is left in place.
+          echo "::error::Two runners walked into the same IP (${RUNNER_IP}/32, already allowed in ${SG_ID} by another job). That should never happen, and now it has. You should play the lottery. Contact the platform team, they will want to see this one."
+          exit 1
         else
           echo "::warning::Could not add runner IP to the security group. Non-blocking."
         fi
