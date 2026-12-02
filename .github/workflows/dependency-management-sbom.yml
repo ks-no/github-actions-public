@@ -56,6 +56,16 @@ on:
         required: false
         type: string
         default: ''
+      container_cpe_map:
+        description: >
+          Linjeseparerte overstyringer av CPE-mappingen for container-images, på
+          formen "image-navn=vendor:product" uten registry og tag. Tom verdi til
+          høyre fjerner en mapping fra standardlista. Verifiser alltid mot NVD at
+          en gammel sårbar versjon gir treff og at versjonen du kjører ikke gjør
+          det - en gjettet CPE gir troverdige treff som ikke blir etterprøvd.
+        required: false
+        type: string
+        default: ''
       syft_version:
         description: 'Versjon av Syft. Ikke dependabot-sporet - oppdater manuelt ved behov.'
         required: false
@@ -267,6 +277,11 @@ jobs:
           output_bom_name: container-images-bom
           syft_version: ${{ inputs.syft_version }}
           cyclonedx_cli_version: ${{ inputs.cyclonedx_cli_version }}
+          # Rotnoden i avhengighetsgrafen. Uten disse blir den repo-navn og
+          # commit-sha, som er riktig men mindre lesbart i Dependency-Track.
+          root_name: ${{ steps.container_project_name.outputs.project_name }}
+          root_version: ${{ steps.version.outputs.resolved_version }}
+          cpe_map: ${{ inputs.container_cpe_map }}
 
       # Container-images i container_image_refs skannes her, men deployes aldri
       # herfra, så de følger bibliotek-standarden: "release" for taggede releaser,
