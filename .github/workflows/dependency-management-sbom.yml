@@ -59,10 +59,13 @@ on:
       container_cpe_map:
         description: >
           Linjeseparerte overstyringer av CPE-mappingen for container-images, på
-          formen "image-navn=vendor:product" uten registry og tag. Tom verdi til
-          høyre fjerner en mapping fra standardlista. Verifiser alltid mot NVD at
-          en gammel sårbar versjon gir treff og at versjonen du kjører ikke gjør
-          det - en gjettet CPE gir troverdige treff som ikke blir etterprøvd.
+          formen "image-navn=vendor:product" uten tag. Docker Hub-prefikser
+          strippes, så skriv "prom/prometheus"; andre registry er del av
+          nøkkelen, så skriv "quay.io/prometheus-operator/..." og "ghcr.io/...".
+          Tom verdi til høyre fjerner en mapping fra standardlista.
+          Verifiser alltid mot NVD at en gammel sårbar versjon gir treff og at
+          versjonen du kjører ikke gjør det - en gjettet CPE gir troverdige
+          treff som ikke blir etterprøvd.
         required: false
         type: string
         default: ''

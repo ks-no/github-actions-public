@@ -42,8 +42,10 @@ inputs:
     description: >
       Linjeseparerte overstyringer av CPE-mappingen, på formen
       "image-navn=vendor:product", f.eks. "mitt/image=minvendor:mittprodukt".
-      Image-navnet oppgis uten registry og tag. Tom verdi til høyre fjerner en
-      mapping fra standardlista i container-cpe-map.json.
+      Image-navnet oppgis uten tag. Docker Hub-prefikser strippes, så skriv
+      "prom/prometheus"; andre registry er del av nøkkelen, så skriv
+      "quay.io/prometheus-operator/..." og "ghcr.io/...". Tom verdi til høyre
+      fjerner en mapping fra standardlista i container-cpe-map.json.
 
       Ikke gjett: en feil CPE gir treff som ser troverdige ut og ikke blir
       etterprøvd, og er verre enn ingen dekning. Verifiser mot NVD at en gammel
