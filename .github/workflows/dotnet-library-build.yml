@@ -102,6 +102,7 @@ on:
 permissions:
   contents: write
   checks: write
+  id-token: write # sbom-upload-and-report assumes an AWS role on GitHub-hosted runners
   #enable the below if you want to have zizmor scan output in GHAS security tab
   #security-events: write
 
