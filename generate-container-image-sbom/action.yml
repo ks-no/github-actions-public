@@ -26,6 +26,32 @@ inputs:
     description: 'Versjon av cyclonedx-cli. Ikke dependabot-sporet - oppdater manuelt ved behov.'
     required: false
     default: 'v0.33.1'
+  root_name:
+    description: >
+      Navn på rotnoden i avhengighetsgrafen, altså det Dependency-Track viser
+      øverst. Default er repo-navnet.
+    required: false
+    default: ''
+  root_version:
+    description: >
+      Versjon på rotnoden. Default er kort commit-sha. Send inn den resolvede
+      versjonen - f.eks. chart-versjonen - hvis du har en.
+    required: false
+    default: ''
+  cpe_map:
+    description: >
+      Linjeseparerte overstyringer av CPE-mappingen, på formen
+      "image-navn=vendor:product", f.eks. "mitt/image=minvendor:mittprodukt".
+      Image-navnet oppgis uten tag. Docker Hub-prefikser strippes, så skriv
+      "prom/prometheus"; andre registry er del av nøkkelen, så skriv
+      "quay.io/prometheus-operator/..." og "ghcr.io/...". Tom verdi til høyre
+      fjerner en mapping fra standardlista i container-cpe-map.json.
+
+      Ikke gjett: en feil CPE gir treff som ser troverdige ut og ikke blir
+      etterprøvd, og er verre enn ingen dekning. Verifiser mot NVD at en gammel
+      sårbar versjon gir treff og at versjonen du kjører ikke gir de samme.
+    required: false
+    default: ''
 
 outputs:
   bom_file:
@@ -43,5 +69,8 @@ runs:
         OUTPUT_BOM_NAME: ${{ inputs.output_bom_name }}
         SYFT_VERSION: ${{ inputs.syft_version }}
         CYCLONEDX_CLI_VERSION: ${{ inputs.cyclonedx_cli_version }}
+        ROOT_NAME: ${{ inputs.root_name }}
+        ROOT_VERSION: ${{ inputs.root_version }}
+        CPE_MAP: ${{ inputs.cpe_map }}
       run: |
         bash "${GITHUB_ACTION_PATH}/generate-container-sbom.sh"

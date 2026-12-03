@@ -13,6 +13,14 @@ OUTPUT_BOM_NAME="${OUTPUT_BOM_NAME:-container-images-bom}"
 SYFT_VERSION="${SYFT_VERSION:?SYFT_VERSION må være satt}"
 CYCLONEDX_CLI_VERSION="${CYCLONEDX_CLI_VERSION:?CYCLONEDX_CLI_VERSION må være satt}"
 
+# Rotnoden i avhengighetsgrafen. Default er repoet og commit-en, men kallere som
+# har et meningsfullt versjonsnummer - typisk chart-versjonen - bør sende det
+# inn, siden det er dette som vises som rot i Dependency-Track.
+ROOT_NAME="${ROOT_NAME:-${GITHUB_REPOSITORY##*/}}"
+ROOT_VERSION="${ROOT_VERSION:-${GITHUB_SHA:0:7}}"
+CPE_MAP="${CPE_MAP:-}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
 WORKDIR="$(mktemp -d)"
 trap 'rm -rf "$WORKDIR"' EXIT
 mkdir -p "$WORKDIR/bin"
@@ -96,9 +104,33 @@ else
     --output-version "v${CYCLONEDX_SPEC_VERSION//./_}"
 fi
 
+# Etterbehandling: avhengighetsgraf, CPE på container-komponentene og riktig
+# metadata.component. Se postprocess-bom.py for hvorfor hver av dem trengs.
+#
+# De usammenslåtte BOM-ene må sendes med: det er kun der det står hvilke
+# komponenter som hørte til hvilket image. Etter sammenslåing er den
+# informasjonen borte, og da kan ikke et funn attribueres til et image.
+echo "==> Etterbehandler BOM-en"
+POSTPROCESSED_FILE="$WORKDIR/out/${OUTPUT_BOM_NAME}-final.json"
+CPE_ARGS=()
+if [[ -n "$CPE_MAP" ]]; then
+  while IFS= read -r linje; do
+    [[ -z "${linje// }" ]] && continue
+    CPE_ARGS+=(--cpe-override "$linje")
+  done <<< "$CPE_MAP"
+fi
+python3 "${SCRIPT_DIR}/postprocess-bom.py" \
+  --merged "$MERGED_FILE" \
+  --root-name "$ROOT_NAME" \
+  --root-version "$ROOT_VERSION" \
+  --cpe-map "${SCRIPT_DIR}/container-cpe-map.json" \
+  --output "$POSTPROCESSED_FILE" \
+  "${CPE_ARGS[@]+"${CPE_ARGS[@]}"}" \
+  "${PARTIAL_FILES[@]/#/--partial=}"
+
 # Flytt resultatet ut av $WORKDIR (som slettes av trap) til RUNNER_TEMP
 FINAL_FILE="${RUNNER_TEMP:-/tmp}/${OUTPUT_BOM_NAME}.json"
-cp "$MERGED_FILE" "$FINAL_FILE"
+cp "$POSTPROCESSED_FILE" "$FINAL_FILE"
 
 echo "bom_file=${FINAL_FILE}" >> "$GITHUB_OUTPUT"
 echo "==> Skrev ${FINAL_FILE}"
