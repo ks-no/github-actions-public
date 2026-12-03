@@ -160,6 +160,12 @@ jobs:
     needs: initialize
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    # A job-level block replaces the workflow-level one, so the existing permissions are repeated.
+    # Only this job runs sbom-upload-and-report, which assumes an AWS role through OIDC.
+    permissions:
+      contents: write
+      checks: write
+      id-token: write
     steps:
       - uses: ks-no/github-actions-public/checkout@main
         with:
