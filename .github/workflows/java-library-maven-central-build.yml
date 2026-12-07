@@ -254,7 +254,10 @@ jobs:
           # Deploys to maven-local-staging (configured via jfrog mvn-config in prepare-the-frog).
           # skipPublishing disables the central-publishing-maven-plugin injected from the parent POM;
           # Maven Central publishing happens in the 'Deploy to Maven Central' step, not here.
-          jfrog mvn -Dkotlin.environment.keepalive=true -DdeployAtEnd=true -DskipPublishing=true -U -B -T0.5C clean org.cyclonedx:cyclonedx-maven-plugin:2.7.9:makeAggregateBom deploy
+          # The plugin ignores skipPublishing when ignorePublishedComponents is true (a repo can set
+          # that in its pom, e.g. k-es), and then uploads unsigned artifacts that Central rejects.
+          # A -D on the command line overrides the pom property the parent POM reads it from.
+          jfrog mvn -Dkotlin.environment.keepalive=true -DdeployAtEnd=true -DskipPublishing=true -Dcentral-publishing-maven-plugin.ignorePublishedComponents=false -U -B -T0.5C clean org.cyclonedx:cyclonedx-maven-plugin:2.7.9:makeAggregateBom deploy
 
       - name: Publish Build info
         if: env.PUBLISH_ARTIFACTS == 'true'
