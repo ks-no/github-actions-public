@@ -1,5 +1,5 @@
+# Removes the PR's preview deployment from fiks-dev when the pull request is closed or merged.
 name: Undeploy preview from dev
-description: Removes the PR's preview deployment from fiks-dev when the pull request is closed or merged.
 
 on:
   pull_request:
