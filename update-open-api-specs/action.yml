@@ -7,7 +7,8 @@ description: >
 inputs:
   specs:
     description: >
-      Comma-separated list of "service:specFile" pairs, e.g. "fullmakt-service:fullmakt-api-v1".
+      Comma-separated list of "service:specFile" pairs, e.g. "fullmakt-service:fullmakt-api-v1"
+      or "fullmakt-service:fullmakt-api-v1.yaml" (explicit extension = exact filename).
       Each spec's path is resolved as "${service}/target/api-spec/${specFile}" with the
       extension .json, .yaml or .yml (first match). The format is kept: "foo.yaml" is published
       as "foo.yaml" (".yml" is published as ".yaml").
@@ -36,14 +37,23 @@ runs:
         for pair in $(tr ',' ' ' <<< "${{ inputs.specs }}") ; do
           service="${pair%%:*}"
           specFile="${pair#*:}"
-          base="${service}/target/api-spec/${specFile}"
-          file="${base}.json"
-          for ext in json yaml yml ; do
-            if [ -f "${base}.${ext}" ] ; then
-              file="${base}.${ext}"
-              break
-            fi
-          done
+          case "$specFile" in
+            *.json|*.yaml|*.yml)
+              # Eksplisitt filendelse: bruk navnet som fullt filnavn
+              file="${service}/target/api-spec/${specFile}"
+              specFile="${specFile%.*}"
+              ;;
+            *)
+              base="${service}/target/api-spec/${specFile}"
+              file="${base}.json"
+              for ext in json yaml yml ; do
+                if [ -f "${base}.${ext}" ] ; then
+                  file="${base}.${ext}"
+                  break
+                fi
+              done
+              ;;
+          esac
           out_ext="${file##*.}"
           if [ "$out_ext" = "yml" ] ; then out_ext=yaml ; fi
           remote_file="ks-no.github.io/static/api/${specFile}.${out_ext}"
@@ -80,7 +90,10 @@ runs:
       if: env.FILES != ''
       id: bundled_files
       shell: bash
-      run: echo "files=$(ls builded-specs/*.json builded-specs/*.yaml 2>/dev/null | tr '\n' ' ')" >> $GITHUB_OUTPUT
+      run: |
+        shopt -s nullglob
+        files=(builded-specs/*.json builded-specs/*.yaml)
+        echo "files=${files[*]}" >> "$GITHUB_OUTPUT"
 
     - name: Build HTML reports
       if: env.FILES != ''
@@ -119,7 +132,7 @@ runs:
         cd ks-no.github.io
         git config --global user.name 'github-actions[bot]'
         git config --global user.email 'github-actions[bot]@users.noreply.github.com'
-        git add static/api/*.json static/api/*.yaml
+        git add -A static/api
         if git diff --staged --quiet; then
           echo "No changes to commit"
           exit 0
