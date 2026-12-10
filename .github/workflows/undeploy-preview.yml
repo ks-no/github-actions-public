@@ -1,0 +1,59 @@
+name: 'Undeploy preview'
+
+# Sletter en preview-deployment i fiks-dev ved å legge en melding på deployment-killer-køen.
+# Kalles typisk fra `pull_request: types: [closed]` i tjenesterepoet.
+#
+# Foreløpig må kalleren oppgi deployment-navnet, siden preview-deployments har egendefinerte navn.
+
+on:
+  workflow_call:
+    inputs:
+      deployment:
+        description: 'Name of the preview deployment to delete in fiks-dev'
+        required: true
+        type: string
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: 'undeploy-preview-${{ github.repository }}-${{ inputs.deployment }}'
+  cancel-in-progress: false
+
+jobs:
+  undeploy:
+    runs-on: [self-hosted, x64]
+    timeout-minutes: 5
+    steps:
+      - name: Valider inputs
+        shell: bash
+        env:
+          DEPLOYMENT: ${{ inputs.deployment }}
+        run: |
+          # Preview-deployments heiter alltid frontend-<app-namn>--<id>, og er gyldige Kubernetes-namn (maks 63 teikn).
+          if [ "${#DEPLOYMENT}" -gt 63 ] || ! [[ "$DEPLOYMENT" =~ ^frontend-[a-z0-9]+(-[a-z0-9]+)*--[a-z0-9]+$ ]]; then
+            echo "::error::Ugyldig deployment-navn: '${DEPLOYMENT//[^a-zA-Z0-9._-]/?}'. Forventa format: frontend-<app-namn>--<id>"
+            exit 1
+          fi
+
+      - name: Configure AWS credentials from GitHub OIDC
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e #v6.3.2
+        with:
+          role-to-assume: 'arn:aws:iam::461074034890:role/github-to-killer-queue'
+          aws-region: 'eu-north-1'
+
+      - name: Send undeploy request to SQS
+        shell: bash
+        env:
+          DEPLOYMENT: ${{ inputs.deployment }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          MESSAGE=$(jq -nc \
+            --arg d "$DEPLOYMENT" \
+            --arg u "$ACTOR" \
+            '{deployment: $d, user: $u}')
+          aws sqs send-message \
+            --queue-url 'https://sqs.eu-north-1.amazonaws.com/461074034890/deployment-killer-queue' \
+            --message-body "$MESSAGE"
+            
