@@ -31,7 +31,7 @@ jobs:
           DEPLOYMENT: ${{ inputs.deployment }}
         run: |
           # Preview-deployments heiter alltid frontend-<app-namn>--<id>, og er gyldige Kubernetes-namn (maks 63 teikn).
-          if [ "${#DEPLOYMENT}" -gt 63 ] || ! [[ "$DEPLOYMENT" =~ ^frontend-[a-z0-9]+(-[a-z0-9]+)*--[a-z0-9]+$ ]]; then
+          if [ "${#DEPLOYMENT}" -gt 63 ] || ! [[ "$DEPLOYMENT" =~ ^frontend-[a-z0-9]+(-[a-z0-9]+)*--[a-z0-9]+(-[a-z0-9]+)*$ ]]; then
             echo "::error::Ugyldig deployment-navn: '${DEPLOYMENT//[^a-zA-Z0-9._-]/?}'. Forventa format: frontend-<app-namn>--<id>"
             exit 1
           fi
