@@ -1,0 +1,17 @@
+# Removes the PR's preview deployment from fiks-dev when the pull request is closed or merged.
+name: Undeploy preview from dev
+
+on:
+  pull_request:
+    types: [closed]
+
+permissions:
+  id-token: write
+
+jobs:
+  undeploy:
+    uses: ks-no/github-actions-public/.github/workflows/undeploy-preview.yml@main
+    with:
+      # Name of the preview deployment in fiks-dev, exactly as it was deployed.
+      # Format: frontend-<app-name>--<id>, lowercase letters, digits and '-', max 63 characters.
+      deployment: frontend-<app-name>--<id>
