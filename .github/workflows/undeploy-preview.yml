@@ -1,9 +1,10 @@
 name: 'Undeploy preview'
 
-# Sletter en preview-deployment i fiks-dev ved å legge en melding på deployment-killer-køen.
-# Kalles typisk fra `pull_request: types: [closed]` i tjenesterepoet.
+# Deletes a preview deployment in fiks-dev by posting a message to the deployment-killer queue,
+# and removes the preview's Helm chart and Docker image from Artifactory.
+# Typically called from `pull_request: types: [closed]` in the service repo.
 #
-# Foreløpig må kalleren oppgi deployment-navnet, siden preview-deployments har egendefinerte navn.
+# For now the caller must provide the deployment name, since preview deployments have custom names.
 
 on:
   workflow_call:
@@ -12,6 +13,12 @@ on:
         description: 'Name of the preview deployment to delete in fiks-dev'
         required: true
         type: string
+    secrets:
+      ARTIFACTORY_USERNAME:
+        description: 'Artifactory user with delete rights in ks-helm and docker-local-snapshots'
+        required: true
+      ARTIFACTORY_PASSWORD:
+        required: true
 
 permissions:
   id-token: write
@@ -25,14 +32,14 @@ jobs:
     runs-on: [self-hosted, x64]
     timeout-minutes: 5
     steps:
-      - name: Valider inputs
+      - name: Validate inputs
         shell: bash
         env:
           DEPLOYMENT: ${{ inputs.deployment }}
         run: |
-          # Preview-deployments heiter alltid frontend-<app-namn>--<id>, og er gyldige Kubernetes-namn (maks 63 teikn).
+          # Preview deployments are always named frontend-<app-name>--<id>, and are valid Kubernetes names (max 63 chars).
           if [ "${#DEPLOYMENT}" -gt 63 ] || ! [[ "$DEPLOYMENT" =~ ^frontend-[a-z0-9]+(-[a-z0-9]+)*--[a-z0-9]+(-[a-z0-9]+)*$ ]]; then
-            echo "::error::Ugyldig deployment-navn: '${DEPLOYMENT//[^a-zA-Z0-9._-]/?}'. Forventa format: frontend-<app-namn>--<id>"
+            echo "::error::Invalid deployment name: '${DEPLOYMENT//[^a-zA-Z0-9._-]/?}'. Expected format: frontend-<app-name>--<id>"
             exit 1
           fi
 
@@ -55,4 +62,45 @@ jobs:
           aws sqs send-message \
             --queue-url 'https://sqs.eu-north-1.amazonaws.com/461074034890/deployment-killer-queue' \
             --message-body "$MESSAGE"
+
+      - name: Setup JFrog CLI
+        uses: ks-no/github-actions-public/setup-jfrog-cli@main
+        with:
+          artifactory_username: ${{ secrets.ARTIFACTORY_USERNAME }}
+          artifactory_password: ${{ secrets.ARTIFACTORY_PASSWORD }}
+
+      - name: Delete Helm chart
+        shell: bash
+        env:
+          DEPLOYMENT: ${{ inputs.deployment }}
+        run: |
+          : "${DEPLOYMENT:?}"
+          # Don't delete with a wildcard directly: "frontend-app--abc-*.tgz" also matches charts for
+          # "frontend-app--abc-def". Search first, and keep only files where the rest after
+          # "<deployment>-" is a version (x.y.z...). Deployment names never contain dots,
+          # so a version can't be mistaken for part of another preview's id.
+          PATHS=$(jfrog rt search "ks-helm/${DEPLOYMENT}-*" --recursive=false \
+            | jq -r --arg prefix "ks-helm/${DEPLOYMENT}-" '
+                .[].path
+                | select(startswith($prefix))
+                | select(.[($prefix | length):] | test("^[0-9]+\\.[0-9]+\\.[0-9]+([-+][0-9A-Za-z.+-]*)?\\.tgz(\\.prov)?$"))')
+
+          if [ -z "$PATHS" ]; then
+            echo "::warning::No Helm chart found for ${DEPLOYMENT} in ks-helm"
+            exit 0
+          fi
+
+          while IFS= read -r path; do
+            echo "Deleting $path"
+            jfrog rt delete "$path" --quiet
+          done <<< "$PATHS"
+
+      - name: Delete Docker image
+        shell: bash
+        env:
+          DEPLOYMENT: ${{ inputs.deployment }}
+        run: |
+          : "${DEPLOYMENT:?}"
+          # The trailing "/" ensures only this exact folder is deleted.
+          jfrog rt delete "docker-local-snapshots/${DEPLOYMENT}/" --quiet
             
