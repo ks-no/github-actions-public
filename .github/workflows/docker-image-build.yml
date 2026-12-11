@@ -7,26 +7,21 @@ on:
   workflow_call:
     inputs:
       project_name:
-        description: 'Name of the project (used for Docker image name and JFrog build name)'
+        description: 'Name of the project (used for Helm chart name and JFrog build name)'
         required: true
         type: string
-      helm_chart:
-        description: 'Name of Helm chart; fallback to project_name if not provided'
-        required: false
-        type: string
       helm_folder:
-        description: 'Folder where Helm chart is located; fallback to helm_chart if not provided'
+        description: 'Folder where Helm chart is located; fallback to project_name if not provided'
         required: false
         type: string
-      dockerfile:
-        description: 'Path to Dockerfile (defaults to "./Dockerfile")'
-        required: false
-        default: './Dockerfile'
-        type: string
-      docker_cwd:
-        description: 'Working directory for building Dockerfile'
-        required: false
-        default: './'
+      image_name_and_cwd:
+        description: |
+          A comma-separated list of Docker image names and their corresponding build contexts (working directories).
+          Each entry should be in the format "image_name:context";
+          "image_name" is the intended name of the Docker image to build and "context" is the path to the directory containing the corresponding Dockerfile.
+          If the two are equal, one can simply write e.g. "image"; in this case both the image_name and context are set to "image".
+          A colon without anything following is interpreted as using the workspace root as build context.
+        required: true
         type: string
       autodeploy:
         description: 'Whether to deploy on successful build'
@@ -69,16 +64,18 @@ on:
         required: false
 
 jobs:
-  build:
+  setup:
     permissions:
-      contents: write
-      id-token: write
+      contents: read
     runs-on: [self-hosted, x64]
-    timeout-minutes: 20
-    env:
-      helm_chart: ${{ inputs.helm_chart || inputs.project_name }}
+    timeout-minutes: 3
+    outputs:
+      app_token: ${{ steps.app_token.outputs.app_token }}
+      docker_inputs: ${{ steps.matrix_obj.outputs.matrix_obj }}
+      resolved_version: ${{ steps.version.outputs.resolved_version }}
+      release_body: ${{ steps.release_notes.outputs.release_body }}
     steps:
-      - name: 'Validate version inputs'
+      - name: Validate version inputs
         if: inputs.is_release
         uses: ks-no/github-actions-public/validate-version-inputs@main
         with:
@@ -114,36 +111,75 @@ jobs:
           github-token: ${{ steps.app_token.outputs.app_token }}
           actor: ${{ github.actor }}
 
+      - name: 'Generate JSON object from "image_name_and_cwd" input for use in matrix'
+        id: matrix_obj
+        run: |
+          MATRIX_OBJ=$(jq -Rjc 'split(",") | map({ name: scan("^[^:]+"), path: (scan("[^:]+$") // null)})' <<< "$INPUT")
+          echo "matrix_obj=$MATRIX_OBJ" >> $GITHUB_OUTPUT
+        shell: bash
+        env:
+          INPUT: ${{ inputs.image_name_and_cwd }}
+
+  build:
+    runs-on: [self-hosted, x64]
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    needs: setup
+    strategy:
+      matrix:
+        include: ${{ fromJSON(needs.setup.outputs.docker_inputs) }}
+    steps:
+      - name: Checkout
+        uses: ks-no/github-actions-public/checkout@main
+        with:
+          fetch-depth: 1
+
       - name: Build and publish Docker image
         uses: ks-no/github-actions-public/publish-docker-no-jib@main
         with:
           artifactory_password: ${{ secrets.ARTIFACTORY_PASSWORD }}
           artifactory_username: ${{ secrets.ARTIFACTORY_USERNAME }}
           dt_api_key: ${{ secrets.DEPENDENCY_TRACK_API_KEY }}
-          dockerfile: ${{ inputs.dockerfile }}
-          docker_cwd: ${{ inputs.docker_cwd }}
-          image_name: ${{ inputs.project_name }}
+          docker_cwd: ${{ matrix.path }}
+          image_name: ${{ matrix.name }}
           is_release: ${{ inputs.is_release }}
           publish_sbom: ${{ github.ref_name == inputs.default_branch }}
           build_name: ${{ inputs.project_name }}
-          tags: ${{ steps.version.outputs.resolved_version }}
+          tags: ${{ needs.setup.outputs.resolved_version }}
+
+  deploy_and_release:
+    runs-on: [self-hosted, x64]
+    permissions:
+      contents: write
+      id-token: write
+    timeout-minutes: 5
+    needs: [setup, build]
+    steps:
+      - name: Checkout
+        uses: ks-no/github-actions-public/checkout@main
+        with:
+          fetch-depth: 1
 
       - name: Build and publish Helm chart
         uses: ks-no/github-actions-public/publish-helm@main
         with:
-          chart_name: ${{ env.helm_chart }}
-          helm_folder: ${{ inputs.helm_folder || env.helm_chart }}
-          chart_version: ${{ steps.version.outputs.resolved_version }}
+          chart_name: ${{ inputs.project_name }}
+          helm_folder: ${{ inputs.helm_folder || inputs.project_name }}
+          chart_version: ${{ needs.setup.outputs.resolved_version }}
           gpg_private_key: ${{ secrets.GPG_PRIVATE_KEY }}
-          image_tag: ${{ steps.version.outputs.resolved_version }}
+          image_tag: ${{ needs.setup.outputs.resolved_version }}
+          need_jfrog_setup: true
+          artifactory_username: ${{ secrets.ARTIFACTORY_USERNAME }}
+          artifactory_password: ${{ secrets.ARTIFACTORY_PASSWORD }}
 
       - name: Deploy to environment
         if: inputs.autodeploy
         uses: ks-no/github-actions-public/deploy@main
         with:
-          helm_chart: ${{ env.helm_chart }}
+          helm_chart: ${{ inputs.project_name }}
           environment: ${{ inputs.autodeploy_environment }}
-          version: ${{ steps.version.outputs.resolved_version }}
+          version: ${{ needs.setup.outputs.resolved_version }}
           ks_github_app_id: ${{ secrets.KS_RUNNER_APP_ID }}
           ks_github_app_private_key: ${{ secrets.KS_RUNNER_PRIVATE_KEY }}
 
@@ -155,14 +191,14 @@ jobs:
               -m "Release version $VERSION"
             git push --atomic --follow-tags origin
         env:
-          VERSION: ${{ steps.version.outputs.resolved_version }}
+          VERSION: ${{ needs.setup.outputs.resolved_version }}
 
       - name: 'Release: Create GitHub Release'
         if: inputs.is_release
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 #v3.0.5
         env:
-          GITHUB_TOKEN: ${{ steps.app_token.outputs.app_token }}
+          GITHUB_TOKEN: ${{ needs.setup.outputs.app_token }}
         with:
-          tag_name: ${{ steps.version.outputs.resolved_version }}
-          name: "Release ${{ steps.version.outputs.resolved_version }}"
-          body: ${{ steps.release_notes.outputs.release_body }}
+          tag_name: ${{ needs.setup.outputs.resolved_version }}
+          name: "Release ${{ needs.setup.outputs.resolved_version }}"
+          body: ${{ needs.setup.outputs.release_body }}
