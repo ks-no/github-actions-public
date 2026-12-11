@@ -1,16 +1,18 @@
 name: 'Undeploy preview'
 
-# Deletes a preview deployment in fiks-dev by posting a message to the deployment-killer queue,
-# and removes the preview's Helm chart and Docker image from Artifactory.
+# Removes all preview deployments for a branch in fiks-dev by posting a message to the
+# deployment-killer queue, and deletes their Helm charts and Docker images from Artifactory.
 # Typically called from `pull_request: types: [closed]` in the service repo.
 #
-# For now the caller must provide the deployment name, since preview deployments have custom names.
+# A preview is identified by its shortname: every Deployment and Service in the preview is
+# labelled preview=<shortname>, and every app in it is named frontend-<app-name>--<shortname>.
+# One call covers all apps in the preview.
 
 on:
   workflow_call:
     inputs:
-      deployment:
-        description: 'Name of the preview deployment to delete in fiks-dev'
+      preview:
+        description: 'Shortname of the preview to remove (the value of the preview=<shortname> label)'
         required: true
         type: string
     secrets:
@@ -24,22 +26,23 @@ permissions:
   id-token: write
 
 concurrency:
-  group: 'undeploy-preview-${{ github.repository }}-${{ inputs.deployment }}'
+  group: 'undeploy-preview-${{ github.repository }}-${{ inputs.preview }}'
   cancel-in-progress: false
 
 jobs:
   undeploy:
     runs-on: [self-hosted, x64]
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - name: Validate inputs
         shell: bash
         env:
-          DEPLOYMENT: ${{ inputs.deployment }}
+          PREVIEW: ${{ inputs.preview }}
         run: |
-          # Preview deployments are always named frontend-<app-name>--<id>, and are valid Kubernetes names (max 63 chars).
-          if [ "${#DEPLOYMENT}" -gt 63 ] || ! [[ "$DEPLOYMENT" =~ ^frontend-[a-z0-9]+(-[a-z0-9]+)*--[a-z0-9]+(-[a-z0-9]+)*$ ]]; then
-            echo "::error::Invalid deployment name: '${DEPLOYMENT//[^a-zA-Z0-9._-]/?}'. Expected format: frontend-<app-name>--<id>"
+          # The shortname is a Kubernetes label value (max 63 chars). Restricting it to lowercase
+          # letters, digits and single dashes also makes it safe to use in the search patterns below.
+          if [ "${#PREVIEW}" -gt 63 ] || ! [[ "$PREVIEW" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]]; then
+            echo "::error::Invalid preview shortname: '${PREVIEW//[^a-zA-Z0-9._-]/?}'. Expected lowercase letters, digits and single dashes."
             exit 1
           fi
 
@@ -52,13 +55,13 @@ jobs:
       - name: Send undeploy request to SQS
         shell: bash
         env:
-          DEPLOYMENT: ${{ inputs.deployment }}
+          PREVIEW: ${{ inputs.preview }}
           ACTOR: ${{ github.actor }}
         run: |
           MESSAGE=$(jq -nc \
-            --arg d "$DEPLOYMENT" \
+            --arg p "$PREVIEW" \
             --arg u "$ACTOR" \
-            '{deployment: $d, user: $u}')
+            '{preview: $p, user: $u}')
           aws sqs send-message \
             --queue-url 'https://sqs.eu-north-1.amazonaws.com/461074034890/deployment-killer-queue' \
             --message-body "$MESSAGE"
@@ -69,24 +72,24 @@ jobs:
           artifactory_username: ${{ secrets.ARTIFACTORY_USERNAME }}
           artifactory_password: ${{ secrets.ARTIFACTORY_PASSWORD }}
 
-      - name: Delete Helm chart
+      - name: Delete Helm charts
         shell: bash
         env:
-          DEPLOYMENT: ${{ inputs.deployment }}
+          PREVIEW: ${{ inputs.preview }}
         run: |
-          : "${DEPLOYMENT:?}"
-          # Don't delete with a wildcard directly: "frontend-app--abc-*.tgz" also matches charts for
-          # "frontend-app--abc-def". Search first, and keep only files where the rest after
-          # "<deployment>-" is a version (x.y.z...). Deployment names never contain dots,
-          # so a version can't be mistaken for part of another preview's id.
-          PATHS=$(jfrog rt search "ks-helm/${DEPLOYMENT}-*" --recursive=false \
-            | jq -r --arg prefix "ks-helm/${DEPLOYMENT}-" '
+          : "${PREVIEW:?}"
+          # Charts are named frontend-<app-name>--<shortname>-<version>.tgz. The search wildcard is
+          # too broad: "frontend-*--abc-*" also matches charts for preview "abc-def". So keep only
+          # paths where exactly <shortname> follows the "--" and the rest is a version (x.y.z...).
+          # App names never contain "--" and shortnames never contain dots, so this can't match
+          # another preview's charts. PREVIEW is validated above, so it is safe inside the regex.
+          PATHS=$(jfrog rt search "ks-helm/frontend-*--${PREVIEW}-*" --recursive=false \
+            | jq -r --arg p "$PREVIEW" '
                 .[].path
-                | select(startswith($prefix))
-                | select(.[($prefix | length):] | test("^[0-9]+\\.[0-9]+\\.[0-9]+([-+][0-9A-Za-z.+-]*)?\\.tgz(\\.prov)?$"))')
+                | select(test("^ks-helm/frontend-[a-z0-9]+(-[a-z0-9]+)*--" + $p + "-[0-9]+\\.[0-9]+\\.[0-9]+([-+][0-9A-Za-z.+-]*)?\\.tgz(\\.prov)?$"))')
 
           if [ -z "$PATHS" ]; then
-            echo "::warning::No Helm chart found for ${DEPLOYMENT} in ks-helm"
+            echo "::warning::No Helm charts found for preview ${PREVIEW} in ks-helm"
             exit 0
           fi
 
@@ -95,12 +98,29 @@ jobs:
             jfrog rt delete "$path" --quiet
           done <<< "$PATHS"
 
-      - name: Delete Docker image
+      - name: Delete Docker images
         shell: bash
         env:
-          DEPLOYMENT: ${{ inputs.deployment }}
+          PREVIEW: ${{ inputs.preview }}
         run: |
-          : "${DEPLOYMENT:?}"
-          # The trailing "/" ensures only this exact folder is deleted.
-          jfrog rt delete "docker-local-snapshots/${DEPLOYMENT}/" --quiet
-            
+          : "${PREVIEW:?}"
+          # Images are stored as docker-local-snapshots/frontend-<app-name>--<shortname>/<tag>/...
+          # Search the files, take the image folder from each path, and keep only folders named
+          # exactly frontend-<app-name>--<shortname>.
+          FOLDERS=$(jfrog rt search "docker-local-snapshots/frontend-*--${PREVIEW}/*" \
+            | jq -r --arg p "$PREVIEW" '
+                [.[].path | split("/")[1]]
+                | unique
+                | .[]
+                | select(test("^frontend-[a-z0-9]+(-[a-z0-9]+)*--" + $p + "$"))')
+
+          if [ -z "$FOLDERS" ]; then
+            echo "::warning::No Docker images found for preview ${PREVIEW} in docker-local-snapshots"
+            exit 0
+          fi
+
+          while IFS= read -r folder; do
+            # The trailing "/" ensures only this exact folder is deleted.
+            echo "Deleting docker-local-snapshots/${folder}/"
+            jfrog rt delete "docker-local-snapshots/${folder}/" --quiet
+          done <<< "$FOLDERS"
