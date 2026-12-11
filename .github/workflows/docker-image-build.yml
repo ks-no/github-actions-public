@@ -140,8 +140,8 @@ jobs:
           artifactory_password: ${{ secrets.ARTIFACTORY_PASSWORD }}
           artifactory_username: ${{ secrets.ARTIFACTORY_USERNAME }}
           dt_api_key: ${{ secrets.DEPENDENCY_TRACK_API_KEY }}
-          docker_cwd: ${{ matrix.docker_cwd }}
-          image_name: ${{ matrix.image_name }}
+          docker_cwd: ${{ matrix.path }}
+          image_name: ${{ matrix.name }}
           is_release: ${{ inputs.is_release }}
           publish_sbom: ${{ github.ref_name == inputs.default_branch }}
           build_name: ${{ inputs.project_name }}
