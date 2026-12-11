@@ -15,3 +15,7 @@ jobs:
       # Name of the preview deployment in fiks-dev, exactly as it was deployed.
       # Format: frontend-<app-name>--<id>, lowercase letters, digits and '-', max 63 characters.
       deployment: frontend-<app-name>--<id>
+    secrets:
+      # Used to delete the preview's Helm chart (ks-helm) and Docker image (docker-local-snapshots).
+      ARTIFACTORY_USERNAME: ${{ secrets.ARTIFACTORY_USERNAME }}
+      ARTIFACTORY_PASSWORD: ${{ secrets.ARTIFACTORY_PASSWORD }}
