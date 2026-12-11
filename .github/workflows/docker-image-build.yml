@@ -170,6 +170,8 @@ jobs:
           gpg_private_key: ${{ secrets.GPG_PRIVATE_KEY }}
           image_tag: ${{ needs.setup.outputs.resolved_version }}
           need_jfrog_setup: true
+          artifactory_username: ${{ secrets.ARTIFACTORY_USERNAME }}
+          artifactory_password: ${{ secrets.ARTIFACTORY_PASSWORD }}
 
       - name: Deploy to environment
         if: inputs.autodeploy
