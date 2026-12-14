@@ -6,6 +6,7 @@ name: 'Undeploy preview'
 #
 # A preview is identified by its shortname: every Deployment and Service in the preview is
 # labelled preview=<shortname>, and every app in it is named frontend-<app-name>--<shortname>.
+# The deployment-killer finds what to remove from the label; this workflow only cleans up Artifactory.
 # One call covers all apps in the preview.
 
 on:
