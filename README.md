@@ -34,7 +34,7 @@ If your repo demands that all Actions workflow calls are pinned to a commit SHA,
 ### Various
 
 - `deploy` *(to deploy a service with Helm; the Helm-chart must already have been populated with values and uploaded to Artifactory)*
-- `undeploy-preview` *(to remove a PR's preview deployment (`frontend-<app-name>--<id>`) from fiks-dev, typically on `pull_request: closed`)*
+- `undeploy-preview` *(to remove a branch's preview deployments, labelled `preview=<shortname>`, from fiks-dev along with their Helm charts and Docker images, typically on `pull_request: closed`)*
 - `open-api-specs` *(to publish OpenAPI spec files for spec-first projects)*
 - `license-check` *(to check project licenses against Dependency-Track)*
 - `dependency-management-sbom` *(to generate and publish a CycloneDX SBOM covering a Maven project's entire `<dependencyManagement>`, for parent POMs)*

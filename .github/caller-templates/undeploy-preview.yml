@@ -1,4 +1,4 @@
-# Removes the PR's preview deployment from fiks-dev when the pull request is closed or merged.
+# Removes the branch's preview deployments from fiks-dev when the pull request is closed or merged.
 name: Undeploy preview from dev
 
 on:
@@ -12,10 +12,10 @@ jobs:
   undeploy:
     uses: ks-no/github-actions-public/.github/workflows/undeploy-preview.yml@main
     with:
-      # Name of the preview deployment in fiks-dev, exactly as it was deployed.
-      # Format: frontend-<app-name>--<id>, lowercase letters, digits and '-', max 63 characters.
-      deployment: frontend-<app-name>--<id>
+      # Shortname of the preview: the same value the preview was deployed with (preview=<shortname> label).
+      # Lowercase letters, digits and single dashes, max 63 characters. One call removes every app in the preview.
+      preview: <preview-shortname>
     secrets:
-      # Used to delete the preview's Helm chart (ks-helm) and Docker image (docker-local-snapshots).
+      # Used to delete the preview's Helm charts (ks-helm) and Docker images (docker-local-snapshots).
       ARTIFACTORY_USERNAME: ${{ secrets.ARTIFACTORY_USERNAME }}
       ARTIFACTORY_PASSWORD: ${{ secrets.ARTIFACTORY_PASSWORD }}
