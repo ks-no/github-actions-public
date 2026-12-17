@@ -144,7 +144,7 @@ jobs:
           image_name: ${{ matrix.name }}
           is_release: ${{ inputs.is_release }}
           publish_sbom: ${{ github.ref_name == inputs.default_branch }}
-          build_name: ${{ inputs.project_name }}
+          build_name: ${{ inputs.project_name }}-${{ matrix.name }}
           tags: ${{ needs.setup.outputs.resolved_version }}
 
   deploy:

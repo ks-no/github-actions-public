@@ -113,5 +113,6 @@ runs:
 
     - name: Publish build info
       shell: bash
-      run: |
-        jfrog rt build-publish "$JFROG_CLI_BUILD_NAME" "$GITHUB_RUN_NUMBER"
+      run: jfrog rt build-publish "$BUILD_NAME" "$GITHUB_RUN_NUMBER"
+      env:
+        BUILD_NAME: ${{ input.build_name }}
