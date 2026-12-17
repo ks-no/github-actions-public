@@ -70,7 +70,6 @@ jobs:
     runs-on: [self-hosted, x64]
     timeout-minutes: 3
     outputs:
-      app_token: ${{ steps.app_token.outputs.app_token }}
       docker_inputs: ${{ steps.matrix_obj.outputs.matrix_obj }}
       resolved_version: ${{ steps.version.outputs.resolved_version }}
       release_body: ${{ steps.release_notes.outputs.release_body }}
@@ -148,7 +147,7 @@ jobs:
           build_name: ${{ inputs.project_name }}
           tags: ${{ needs.setup.outputs.resolved_version }}
 
-  deploy_and_release:
+  deploy:
     runs-on: [self-hosted, x64]
     permissions:
       contents: write
@@ -183,8 +182,28 @@ jobs:
           ks_github_app_id: ${{ secrets.KS_RUNNER_APP_ID }}
           ks_github_app_private_key: ${{ secrets.KS_RUNNER_PRIVATE_KEY }}
 
+  release:
+    runs-on: [ self-hosted, x64 ]
+    permissions:
+      contents: write
+      id-token: write
+    timeout-minutes: 2
+    if: inputs.is_release
+    needs: [ setup, build ]
+    steps:
+      - name: Checkout
+        uses: ks-no/github-actions-public/checkout@main
+        with:
+          fetch-depth: 1
+
+      - name: Set up GitHub app
+        id: app_token
+        uses: ks-no/github-actions-public/setup-github-app@main
+        with:
+          ks_github_app_id: ${{ secrets.KS_RUNNER_APP_ID }}
+          ks_github_app_private_key: ${{ secrets.KS_RUNNER_PRIVATE_KEY }}
+
       - name: 'Release: Add and push Git tag'
-        if: inputs.is_release
         shell: bash
         run: |
             git tag -a "$VERSION" \
@@ -194,10 +213,9 @@ jobs:
           VERSION: ${{ needs.setup.outputs.resolved_version }}
 
       - name: 'Release: Create GitHub Release'
-        if: inputs.is_release
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 #v3.0.5
         env:
-          GITHUB_TOKEN: ${{ needs.setup.outputs.app_token }}
+          GITHUB_TOKEN: ${{ steps.app_token.outputs.app_token }}
         with:
           tag_name: ${{ needs.setup.outputs.resolved_version }}
           name: "Release ${{ needs.setup.outputs.resolved_version }}"
