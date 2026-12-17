@@ -113,7 +113,7 @@ jobs:
       - name: 'Generate JSON object from "image_name_and_cwd" input for use in matrix'
         id: matrix_obj
         run: |
-          MATRIX_OBJ=$(jq -Rjc 'split(",") | map({ name: scan("^[^:]+"), path: (scan("[^:]+$") // null)})' <<< "$INPUT")
+          MATRIX_OBJ=$(jq -Rjc 'split(",") | map({ name: scan("^[^:]+"), path: (scan("[^:]+$") // ".")})' <<< "$INPUT")
           echo "matrix_obj=$MATRIX_OBJ" >> $GITHUB_OUTPUT
         shell: bash
         env:
