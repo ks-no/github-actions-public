@@ -306,7 +306,7 @@ jobs:
 
       - name: Create GitHub Release
         if: inputs.is_release == true && (github.ref_name == inputs.default_branch || github.ref == 'refs/heads/master') # TODO: Legg til input for repos som brukar "master"
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 #v3.0.5
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 #v3.1.0
         env:
           GITHUB_TOKEN: ${{ steps.app_token.outputs.app_token }}
         with:
